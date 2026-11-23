@@ -782,7 +782,7 @@ function normalizeProject(r){
 function normalizeItem(r){
   return {id:r.id,name:r.name,category:r.category,unit:r.unit||'unidades',
           quantity:r.quantity||0,minStock:r.min_stock||0,estado:r.estado||'OPERATIVA',
-          notes:r.notes||'',obsNoop:r.obs_noop||'',costo:+r.costo||0,photoId:r.photo_id||null,projectId:r.project_id,updatedBy:r.updated_by||null,
+          notes:r.notes||'',obsNoop:r.obs_noop||'',costo:+r.costo||0,codigo:r.codigo||'',photoId:r.photo_id||null,projectId:r.project_id,updatedBy:r.updated_by||null,
           updatedAt:r.updated_at};
 }
 function normalizeTransfer(r){
@@ -1887,10 +1887,11 @@ function renderInvLista(){
             <span style="font-size:11px;font-weight:700;color:var(--c-muted);background:var(--c-bg);border:1px solid var(--c-border);border-radius:20px;padding:2px 9px">${list.length}</span>
           </div>
           ${isOpen?`<div class="item-table" style="border:none;border-radius:0;margin:0"><table>
-            <thead><tr><th>Artículo</th><th>${loc==='bodega'?'Depósito':'Proyecto'}</th><th>Cantidad</th><th>Unidad</th><th>Estado</th>${state.isAdmin?'<th style="text-align:center">Acciones</th>':''}</tr></thead>
+            <thead><tr><th>Artículo</th><th>Código</th><th>${loc==='bodega'?'Depósito':'Proyecto'}</th><th>Cantidad</th><th>Unidad</th><th>Estado</th>${state.isAdmin?'<th style="text-align:center">Acciones</th>':''}</tr></thead>
             <tbody>${list.map(i=>`
               <tr onclick="nav('project','${i.projectId}')" style="cursor:pointer">
                 <td><div style="display:flex;align-items:center;gap:9px">${invThumb(i.photoId,i.name)}<b style="font-size:13px">${esc(i.name)}</b></div></td>
+                <td style="font-size:12px;font-weight:600;color:var(--c-primary)">${esc(i.codigo||'—')}</td>
                 <td style="font-size:12px;color:var(--c-muted)">${esc(locName(i.projectId))}</td>
                 <td>${i.quantity}${i.minStock>0&&i.quantity<=i.minStock?' <span style="color:#D97706;font-size:11px">⚠</span>':''}</td>
                 <td style="font-size:12px;color:var(--c-muted)">${esc(i.unit)}</td>
@@ -2589,14 +2590,15 @@ async function renderProjInventario(proj){
   <div class="item-table">
     <table>
       <thead><tr>
-        <th>Articulo</th><th>Categoria</th><th>Disponible</th><th>Unidad</th><th style="text-align:right">Valor</th><th>Usado (retirado)</th><th>Estado</th><th></th>
+        <th>Articulo</th><th>Código</th><th>Categoria</th><th>Disponible</th><th>Unidad</th><th style="text-align:right">Valor</th><th>Usado (retirado)</th><th>Estado</th><th></th>
       </tr></thead>
       <tbody>
         ${items.length===0
-          ?`<tr><td colspan="8"><div class="empty-state">Sin articulos${state.search||state.cat!=='all'?' (ajusta filtros)':''}</div></td></tr>`
+          ?`<tr><td colspan="9"><div class="empty-state">Sin articulos${state.search||state.cat!=='all'?' (ajusta filtros)':''}</div></td></tr>`
           :items.map(item=>{ const u=usado[item.id]; return `
           <tr>
             <td><div style="display:flex;align-items:center;gap:9px;cursor:pointer" onclick="showItemDetail('${item.id}')" title="Ver notas y observaciones">${invThumb(item.photoId,item.name)}<b style="font-size:13px;color:var(--c-primary)">${esc(item.name)}</b>${item.estado==='NO_OPERATIVA'?' <span style="font-size:11px">⚠</span>':''}</div></td>
+            <td style="font-size:12px;font-weight:600;color:var(--c-primary)">${esc(item.codigo||'—')}</td>
             <td>${catChip(item.category)}</td>
             <td><span class="qty-num ${item.minStock>0&&item.quantity<=item.minStock?'qty-low':''}">${item.quantity}</span></td>
             <td style="color:var(--c-muted);font-size:12px">${esc(item.unit)}</td>
@@ -4191,6 +4193,7 @@ async function showItemDetail(id){
     <div style="display:flex;gap:12px;align-items:center;margin-bottom:14px">
       ${item.photoId?`<img src="${fileUrl(item.photoId)}" onclick="openPhoto('${fileUrl(item.photoId)}','${(item.name||'').replace(/'/g,"\\'")}')" style="width:66px;height:66px;object-fit:cover;border-radius:8px;border:1px solid var(--c-border);cursor:zoom-in">`:''}
       <div>
+        ${item.codigo?`<div style="font-size:12px;font-weight:700;color:var(--c-primary);margin-bottom:2px">Código: ${esc(item.codigo)}</div>`:''}
         <div style="font-size:13px;color:var(--c-muted)">${esc(catLbl)} · ${item.quantity} ${esc(item.unit||'')}</div>
         ${item.costo?`<div style="font-size:12px;color:#166534;font-weight:700;margin-top:2px">${cajaMoney(item.costo)} c/u · Valor: ${cajaMoney((item.quantity||0)*(item.costo||0))}</div>`:''}
         <div style="margin-top:5px"><span class="estado-chip ${item.estado}">${item.estado.replace('_',' ')}</span></div>
@@ -4212,7 +4215,7 @@ function showItemModal(id){
   openModal(`
   <div class="modal-head"><h2>${isNew?'Nuevo Articulo':'Editar Articulo'}</h2><button class="overlay-close" onclick="closeModal()">×</button></div>
   <div class="modal-body">
-    <div class="form-group"><label>Nombre</label><input id="iName" value="${esc(item?.name||'')}" placeholder="Nombre del articulo"></div>
+    <div class="form-row"><div class="form-group" style="flex:2"><label>Nombre</label><input id="iName" value="${esc(item?.name||'')}" placeholder="Nombre del articulo"></div><div class="form-group" style="flex:1"><label>Código</label><input id="iCodigo" value="${esc(item?.codigo||'')}" placeholder="Ej: HW-001"></div></div>
     ${isNew?`<div class="form-group"><label>Ubicación (dónde se guarda)</label>
       <select id="iProj">${sortedProjects().map(p=>`<option value="${p.id}" ${(state.projectId||'bodega')===p.id?'selected':''}>${esc(p.id==='bodega'?'Depósito (Base Central)':(p.name||p.id))}</option>`).join('')}</select>
     </div>`:''}
@@ -4294,7 +4297,8 @@ async function saveItem(id){
   const obsNoop = obsNoopEl ? obsNoopEl.value.trim() : '';
   if(!name){toast('Ingresa el nombre','err');return;}
   const costo = parseFloat(document.getElementById('iCosto').value)||0;
-  const row = {name,category:cat,unit,quantity:qty,min_stock:min,estado,notes,obs_noop:obsNoop,costo,updated_by:state.userId,updated_at:new Date().toISOString()};
+  const codigo = (document.getElementById('iCodigo')?.value||'').trim();
+  const row = {name,category:cat,unit,quantity:qty,min_stock:min,estado,notes,obs_noop:obsNoop,costo,codigo,updated_by:state.userId,updated_at:new Date().toISOString()};
   const photoInput = document.getElementById('iPhoto');
   const photoFile = photoInput && photoInput.files && photoInput.files[0];
   let itemId = id;
