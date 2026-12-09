@@ -1395,11 +1395,13 @@ function nav(view, projectId){
   // Usuarios que solo ven su área: cualquier vista de logística los regresa a lo suyo.
   const solo = soloModulo();
   if(solo){
-    // Paint Pro puede acceder a inventario y transferencias
-    const ppAllowed = solo==='paintpro' && ['inventario','transfers'].includes(view);
+    // Paint Pro puede acceder a inventario, transferencias y su propio dashboard
+    const ppAllowed = solo==='paintpro' && ['inventario','transfers','dashboard'].includes(view);
     if(!ppAllowed && ['dashboard','inventario','rutas','transfers','project'].includes(view)){
       view = soloView(); projectId = null;
     }
+    // Dashboard de Paint Pro: redirige a su panel propio
+    if(solo==='paintpro' && view==='dashboard'){ view='paintpro'; state.ppTab='panel'; }
   }
   state.view = view;
   state.projectId = projectId||null;
@@ -1468,8 +1470,8 @@ function renderSidebar(){
   const solo = soloModulo();
   ['dashboard','inventario','rutas','transfers'].forEach(v=>{
     const el=document.getElementById('nav-'+v); if(!el) return;
-    // Paint Pro puede ver inventario y transferencias
-    const ppShow = solo==='paintpro' && (v==='inventario'||v==='transfers');
+    // Paint Pro puede ver dashboard (redirige a su panel), inventario y transferencias
+    const ppShow = solo==='paintpro' && ['dashboard','inventario','transfers'].includes(v);
     el.style.display = (solo && !ppShow) ? 'none' : 'flex';
   });
   const asist=document.getElementById('nav-asistente'); if(asist) asist.style.display = solo ? 'none' : 'flex';
@@ -5424,6 +5426,10 @@ async function renderPpPanel(){
   const cotAbiertas=cot.filter(c=>(c.estado||'enviada')==='enviada').length;
   const cotMes=cot.filter(c=>(c.fecha||'').slice(0,7)===mes).reduce((s,c)=>s+(+c.monto||0),0);
   const ganado=cot.filter(c=>GANADAS.includes(c.estado)).reduce((s,c)=>s+(+c.monto||0),0);
+  // Transferencias recientes que involucren artículos de pintura
+  const paintNames=new Set(inv.map(i=>(i.name||'').toLowerCase()));
+  const recentTr=(state.transfers||[]).filter(t=>paintNames.has((t.itemName||'').toLowerCase())).slice(0,10);
+  const trMes=(state.transfers||[]).filter(t=>paintNames.has((t.itemName||'').toLowerCase())&&(t.date||'').slice(0,7)===mes).length;
   const go=t=>`onclick="goPp('${t}')" style="cursor:pointer`;
   b.innerHTML=`
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px;margin-bottom:16px">
@@ -5433,9 +5439,21 @@ async function renderPpPanel(){
       <div ${go('cotizaciones')}">${kpiTile('Cotizaciones enviadas',cotAbiertas,'#2563EB','#DBEAFE')}</div>
       <div ${go('cotizaciones')}">${kpiTile('Cotizado (mes)',cajaMoney(cotMes),'#7C3AED','#EDE9FE')}</div>
       <div ${go('cotizaciones')}">${kpiTile('Ganado',cajaMoney(ganado),'#166534','#DCFCE7')}</div>
+      <div onclick="nav('transfers')" style="cursor:pointer">${kpiTile('Transferencias (mes)',trMes,'#0891B2','#CFFAFE')}</div>
+      <div ${go('inventario')}">${kpiTile('Stock bajo',low,low?'#DC2626':'#166534',low?'#FEE2E2':'#DCFCE7')}</div>
     </div>
     ${low?`<div onclick="goPp('inventario')" style="cursor:pointer;background:rgba(220,38,38,.08);border:1px solid rgba(220,38,38,.3);border-radius:10px;padding:10px 13px;margin-bottom:14px;font-size:13px;font-weight:700;color:#DC2626">⚠ ${low} producto(s) con stock bajo — revisar inventario ›</div>`:''}
-    <div class="section-card" style="padding:14px;margin-bottom:16px">
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px;margin-bottom:16px">
+    <div class="section-card" style="padding:14px">
+      <h3 style="font-size:13px;margin:0 0 10px;display:flex;justify-content:space-between">Transferencias recientes de pintura <span onclick="nav('transfers')" style="font-size:11px;color:var(--c-muted);cursor:pointer">Ver todas ›</span></h3>
+      ${recentTr.length===0?'<div class="nodata" style="font-size:12px;padding:12px">Sin transferencias de pintura aún</div>':recentTr.map(t=>`<div style="display:flex;align-items:center;gap:8px;padding:5px 0;border-bottom:1px solid var(--c-border);font-size:12px">
+        <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="#0891B2" stroke-width="2"><path d="M7 16V4m0 0L3 8m4-4 4 4M17 8v12m0 0 4-4m-4 4-4-4"/></svg>
+        <div style="flex:1;min-width:0"><b>${esc(t.itemName||'')}</b><div style="font-size:11px;color:var(--c-muted)">${esc(projName(t.fromProject)||t.fromProject||'?')} → ${esc(projName(t.toProject)||t.toProject||'?')}${t.notes?' · '+esc(t.notes):''}</div></div>
+        <span style="font-weight:700;white-space:nowrap;color:#0891B2">+${t.quantity} ${esc(t.unit||'')}</span>
+        <span style="font-size:10px;color:var(--c-muted);white-space:nowrap">${fmtDate(t.date)}</span>
+      </div>`).join('')}
+    </div>
+    <div class="section-card" style="padding:14px">
       <div style="display:flex;gap:8px;align-items:center;margin-bottom:10px;flex-wrap:wrap">
         <b style="font-size:14px">📅 Calendario</b>
         <div style="display:flex;gap:6px;align-items:center;margin-left:8px">
@@ -5449,6 +5467,7 @@ async function renderPpPanel(){
         </div>
       </div>
       ${ppCalendarHtml(ym, vis, cot, evt)}
+    </div>
     </div>
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px">
       <div class="section-card" onclick="goPp('cotizaciones')" style="padding:14px;cursor:pointer"><h3 style="font-size:13px;margin:0 0 10px;display:flex;justify-content:space-between">Cotizado por mes <span style="font-size:11px;color:var(--c-muted)">Ver ›</span></h3><canvas id="ppChVentas" height="190"></canvas></div>
