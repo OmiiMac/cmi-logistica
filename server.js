@@ -410,6 +410,12 @@ CREATE TABLE IF NOT EXISTS pp_notas (
   id TEXT PRIMARY KEY, cliente_id TEXT, texto TEXT, file_id TEXT,
   created_by TEXT, created_at TEXT, updated_at TEXT
 );
+-- Órdenes de venta: lo que el cliente compra, descuenta del inventario de pinturas
+CREATE TABLE IF NOT EXISTS pp_ventas (
+  id TEXT PRIMARY KEY, fecha TEXT, numero TEXT, cliente TEXT, cliente_id TEXT,
+  items TEXT DEFAULT '[]', total REAL DEFAULT 0, estado TEXT DEFAULT 'pendiente',
+  notas TEXT, created_by TEXT, created_at TEXT, updated_at TEXT
+);
 
 -- Mercadeo: calendario de mensajes push (planificación, por empresa)
 CREATE TABLE IF NOT EXISTS mkt_push (
@@ -733,7 +739,8 @@ const SCHEMA = {
   pp_visitas:      ['id', 'fecha', 'hora', 'titulo', 'cliente', 'cliente_id', 'responsable', 'motivo', 'estado', 'lugar', 'reporte_file', 'notas', 'created_by', 'created_at', 'updated_at'],
   pp_leads:        ['id', 'cliente', 'prioridad', 'tipo', 'proyecto', 'contacto', 'cargo', 'telefono', 'email', 'estado', 'notas', 'created_by', 'created_at', 'updated_at'],
   pp_cotizaciones: ['id', 'fecha', 'numero', 'cliente', 'cliente_id', 'descripcion', 'monto', 'estado', 'notas', 'created_by', 'created_at', 'updated_at'],
-  pp_notas:        ['id', 'cliente_id', 'texto', 'file_id', 'created_by', 'created_at', 'updated_at']
+  pp_notas:        ['id', 'cliente_id', 'texto', 'file_id', 'created_by', 'created_at', 'updated_at'],
+  pp_ventas:       ['id', 'fecha', 'numero', 'cliente', 'cliente_id', 'items', 'total', 'estado', 'notas', 'created_by', 'created_at', 'updated_at']
 };
 
 // ── Control de acceso por módulo (lectura y escritura) ──
@@ -749,7 +756,7 @@ const TABLE_MODULE = {
   licitaciones: 'licit',
   lic_competidores: 'licit',
   campanas: 'mkt', publicaciones: 'mkt', mercadeo_tareas: 'mkt', mkt_piezas: 'mkt', mkt_push: 'mkt', mkt_efemerides: 'mkt', mkt_biblioteca: 'mkt',
-  pp_inventario: 'paintpro', pp_ordenes: 'paintpro', pp_eventos: 'paintpro', pp_clientes: 'paintpro', pp_visitas: 'paintpro', pp_leads: 'paintpro', pp_cotizaciones: 'paintpro', pp_notas: 'paintpro'
+  pp_inventario: 'paintpro', pp_ordenes: 'paintpro', pp_eventos: 'paintpro', pp_clientes: 'paintpro', pp_visitas: 'paintpro', pp_leads: 'paintpro', pp_cotizaciones: 'paintpro', pp_notas: 'paintpro', pp_ventas: 'paintpro'
 };
 const SCOPE_MODULE = { asiento: 'conta', licitacion: 'licit', campana: 'mkt', mercadeo: 'mkt', paintpro: 'paintpro' };
 // Salas de chat restringidas (heredan el permiso del módulo). Las demás
@@ -1377,6 +1384,7 @@ function canWrite(table, op, user, values, filters) {
     case 'pp_leads':
     case 'pp_cotizaciones':
     case 'pp_notas':
+    case 'pp_ventas':
       return roleCan('paintpro', user);
     default:
       return false;

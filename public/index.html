@@ -997,7 +997,7 @@ function setupRealtime(){
         if(state.view==='dashboard') renderDashboard(); else modRefresh('licitaciones');
       } else if(['campanas','publicaciones','mercadeo_tareas','mkt_piezas','mkt_push','mkt_efemerides','mkt_biblioteca'].includes(table)){
         if(state.view==='dashboard') renderDashboard(); else modRefresh('mercadeo');
-      } else if(['pp_inventario','pp_cotizaciones','pp_eventos','pp_clientes','pp_visitas','pp_notas'].includes(table)){
+      } else if(['pp_inventario','pp_cotizaciones','pp_eventos','pp_clientes','pp_visitas','pp_notas','pp_ventas'].includes(table)){
         if(state.view==='dashboard') renderDashboard(); else if(state.view==='paintpro') renderPaintPro();
       }
     } catch(ex){}
@@ -4860,7 +4860,7 @@ function renderPaintPro(){
   setTopbar('Paint Pro','Venta de pintura');
   const ta=document.getElementById('topbarActions'); if(ta) ta.innerHTML='';
   const tab=state.ppTab||'panel';
-  const tabs=[['panel','📊 Panel'],['inventario','📦 Inventario'],['clientes','👥 Base de Clientes'],['visitas','🗒️ Visitas'],['cotizaciones','🧾 Cotizaciones'],['calendario','📅 Calendario']];
+  const tabs=[['panel','📊 Panel'],['inventario','📦 Inventario'],['clientes','👥 Base de Clientes'],['visitas','🗒️ Visitas'],['cotizaciones','🧾 Cotizaciones'],['ventas','🛒 Ventas'],['calendario','📅 Calendario']];
   const act=tab==='cliente'?'clientes':tab;   // la ficha de un cliente mantiene marcada su pestaña
   document.getElementById('view').innerHTML=`<div style="padding:20px 24px">
     <div class="filter-chips" style="margin-bottom:14px;overflow-x:auto;flex-wrap:nowrap">${tabs.map(([k,l])=>`<span class="chip ${act===k?'active':''}" style="white-space:nowrap" onclick="goPp('${k}')">${l}</span>`).join('')}</div>
@@ -4870,6 +4870,7 @@ function renderPaintPro(){
   else if(tab==='cliente') renderPpClienteDetalle();
   else if(tab==='visitas') renderPpVisitas();
   else if(tab==='cotizaciones') renderPpCotizaciones();
+  else if(tab==='ventas') renderPpVentas();
   else if(tab==='calendario') renderPpCalendario();
   else renderPpPanel();
 }
@@ -5034,11 +5035,12 @@ async function renderPpClienteDetalle(){
   const b=document.getElementById('ppBody'); if(!b) return;
   const id=state.ppCliId;
   if(!id){ goPp('clientes'); return; }
-  const [rc,rv,rk,rn]=await Promise.all([
+  const [rc,rv,rk,rn,rve]=await Promise.all([
     api('/api/select',{table:'pp_clientes',limit:5000}),
     api('/api/select',{table:'pp_visitas',order:[{col:'fecha',asc:false}],limit:5000}),
     api('/api/select',{table:'pp_cotizaciones',order:[{col:'fecha',asc:false}],limit:5000}),
-    api('/api/select',{table:'pp_notas',order:[{col:'created_at',asc:true}],limit:5000})
+    api('/api/select',{table:'pp_notas',order:[{col:'created_at',asc:true}],limit:5000}),
+    api('/api/select',{table:'pp_ventas',order:[{col:'fecha',asc:false}],limit:5000})
   ]);
   if((state.ppTab||'panel')!=='cliente') return;
   state._ppCli=rc.data||[];
@@ -5047,7 +5049,8 @@ async function renderPpClienteDetalle(){
   const vis=(rv.data||[]).filter(v=>ppCliMatch(v,cli));
   const cot=(rk.data||[]).filter(k=>ppCliMatch(k,cli));
   const notas=(rn.data||[]).filter(n=>n.cliente_id===id);
-  state._ppVis=rv.data||[]; state._ppCot=rk.data||[];
+  const ventas=(rve.data||[]).filter(v=>ppCliMatch(v,cli));
+  state._ppVis=rv.data||[]; state._ppCot=rk.data||[]; state._ppVen=rve.data||[];
   const totCot=cot.reduce((s,k)=>s+(+k.monto||0),0);
   const aprob=cot.filter(k=>['aprobada','pagada','facturada','entregada'].includes(k.estado)).reduce((s,k)=>s+(+k.monto||0),0);
   const dato=(l,v)=>v?`<div style="margin-bottom:7px"><div style="font-size:10px;font-weight:700;color:var(--c-muted);text-transform:uppercase;letter-spacing:.07em">${l}</div><div style="font-size:13px">${v}</div></div>`:'';
@@ -5071,6 +5074,7 @@ async function renderPpClienteDetalle(){
       ${stab('info','📇','Info','')}
       ${stab('visitas','👁','Visitas',vis.length||'')}
       ${stab('cotizaciones','🧾','Cotizaciones',cot.length||'')}
+      ${stab('ventas','🛒','Ventas',ventas.length||'')}
       ${stab('notas','💬','Notas',notas.length||'')}
     </div>
     <div id="ppCliSubBody"></div>`;
@@ -5127,6 +5131,26 @@ async function renderPpClienteDetalle(){
       </table></div>`}
     </div>`;
     cot.forEach(k=>ppRenderCotFiles(k.id));
+  } else if(sub==='ventas'){
+    const PP_VENTA_EST=[['pendiente','Pendiente','#D97706'],['completada','Completada','#16A34A'],['cancelada','Cancelada','#DC2626']];
+    const totVen=ventas.filter(v=>v.estado!=='cancelada').reduce((s,v)=>s+(+v.total||0),0);
+    sb2.innerHTML=`<div class="section-card" style="padding:16px;border-radius:0 0 12px 12px">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:8px">
+        <div style="font-size:12px;color:var(--c-muted)">${ventas.length} venta(s) · Total: <b style="color:var(--c-text)">${cajaMoney(totVen)}</b></div>
+        <button class="btn btn-sm btn-primary" onclick="showPpVentaModal(null,'${cli.id}')">+ Orden de Venta</button>
+      </div>
+      ${ventas.length===0?'<div class="nodata" style="padding:16px;font-size:12px">Sin ventas para este cliente. Crea la primera con "+ Orden de Venta".</div>':`
+      <div class="item-table"><table>
+        <thead><tr><th>Fecha</th><th>N°</th><th>Productos</th><th style="text-align:right">Total</th><th>Estado</th></tr></thead>
+        <tbody>${ventas.map(v=>{ let its=[]; try{ its=JSON.parse(v.items||'[]'); }catch(e){} return `<tr>
+          <td style="white-space:nowrap;font-size:12px">${esc(v.fecha||'')}</td>
+          <td style="font-size:12px;cursor:pointer" onclick="showPpVentaModal('${v.id}')"><b>${esc(v.numero||'—')}</b></td>
+          <td style="font-size:11px;color:var(--c-muted)">${its.map(i=>esc(i.name||'')+' x'+i.cant).join(', ')||'—'}</td>
+          <td style="text-align:right;font-weight:700">${cajaMoney(v.total||0)}</td>
+          <td>${lbl(PP_VENTA_EST,v.estado||'pendiente')}</td>
+        </tr>`; }).join('')}</tbody>
+      </table></div>`}
+    </div>`;
   } else if(sub==='notas'){
     const mine=n=>n.created_by===state.userId;
     let notasHtml='';
@@ -5389,6 +5413,155 @@ async function savePpCot(id){
     for(const f of Array.from(fin.files)){ const up=await apiUpload('paintpro',rid,f); if(up.error) showToast('No se pudo subir '+f.name,'err'); }
   }
   closeModal(); showToast('Guardado','ok'); renderPaintPro();
+}
+
+// ── Paint Pro: Ventas (orden de venta → descuenta inventario) ──────
+const PP_VENTA_EST=[['pendiente','Pendiente','#D97706'],['completada','Completada','#16A34A'],['cancelada','Cancelada','#DC2626']];
+async function renderPpVentas(){
+  const b=document.getElementById('ppBody'); if(!b) return;
+  const [rv,rc]=await Promise.all([
+    api('/api/select',{table:'pp_ventas',order:[{col:'fecha',asc:false}],limit:5000}),
+    api('/api/select',{table:'pp_clientes',order:[{col:'nombre',asc:true}],limit:5000})
+  ]);
+  if((state.ppTab||'panel')!=='ventas') return;
+  const ven=rv.data||[]; state._ppVen=ven; state._ppCli=rc.data||[];
+  const f=state.ppVentaFilter||'all';
+  const shown=ven.filter(v=>f==='all'||v.estado===f);
+  const cnt=k=>ven.filter(v=>v.estado===k).length;
+  const totComp=ven.filter(v=>v.estado==='completada').reduce((s,v)=>s+(+v.total||0),0);
+  const chipF=(k,l)=>`<span class="chip ${f===k?'active':''}" onclick="state.ppVentaFilter='${k}';renderPaintPro()">${l}</span>`;
+  b.innerHTML=`
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px;margin-bottom:14px">
+      ${kpiTile('Total ventas',ven.length,'#1D4ED8','#DBEAFE')}
+      ${kpiTile('Pendientes',cnt('pendiente'),'#D97706','#FEF3C7')}
+      ${kpiTile('Completadas',cnt('completada'),'#16A34A','#DCFCE7')}
+      ${kpiTile('Vendido',cajaMoney(totComp),'#7C3AED','#EDE9FE')}
+    </div>
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px;flex-wrap:wrap">
+      <div class="filter-chips">${chipF('all','Todas')}${PP_VENTA_EST.map(e=>chipF(e[0],e[1])).join('')}</div>
+      <button class="btn btn-sm btn-primary" onclick="showPpVentaModal()">+ Orden de Venta</button>
+    </div>
+    <div style="font-size:12px;color:var(--c-muted);margin-bottom:8px">Al guardar una venta, el stock de pinturas se descuenta automaticamente del inventario.</div>
+    <div class="item-table"><table>
+      <thead><tr><th>Fecha</th><th>N°</th><th>Cliente</th><th>Productos</th><th style="text-align:right">Total</th><th>Estado</th><th></th></tr></thead>
+      <tbody>${shown.length===0?`<tr><td colspan="7"><div class="empty-state">Sin ventas${f!=='all'?' con ese estado':''}.</div></td></tr>`:shown.map(v=>{ let its=[]; try{ its=JSON.parse(v.items||'[]'); }catch(e){} const cid=v.cliente_id; return `
+        <tr>
+          <td style="white-space:nowrap;font-size:12px">${esc(v.fecha||'')}</td>
+          <td style="font-size:12px;cursor:pointer" onclick="showPpVentaModal('${v.id}')"><b>${esc(v.numero||'—')}</b></td>
+          <td>${cid?`<b style="font-size:13px;color:var(--c-primary);cursor:pointer;text-decoration:underline" onclick="openPpCliente('${cid}','ventas')">${esc(v.cliente||'')}</b>`:`<b style="font-size:13px">${esc(v.cliente||'')}</b>`}</td>
+          <td style="font-size:11px;color:var(--c-muted);max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${its.map(i=>esc(i.name||'')+' x'+i.cant).join(', ')||'—'}</td>
+          <td style="text-align:right;font-weight:700">${cajaMoney(v.total||0)}</td>
+          <td>${ppColoredSelect(PP_VENTA_EST,v.estado||'pendiente',`setPpEstado('pp_ventas','${v.id}',this.value)`)}</td>
+          <td style="text-align:right;white-space:nowrap"><button class="act-btn" onclick="showPpVentaModal('${v.id}')" title="Editar"><svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg></button><button class="act-btn del" onclick="delPp('pp_ventas','${v.id}')" title="Eliminar"><svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6"/></svg></button></td>
+        </tr>`; }).join('')}</tbody>
+    </table></div>`;
+}
+function ppVentaItemRow(it,idx){
+  const inv=ppPaintItems();
+  return `<tr class="ppvi" data-idx="${idx}">
+    <td style="padding:3px"><select class="pvi-item" onchange="ppVentaItemPick(this)" style="width:100%;font-size:12px">
+      <option value="">— Elegir pintura —</option>
+      ${inv.map(i=>`<option value="${i.id}" data-name="${esc(i.name||'')}" data-unit="${esc(i.unit||'')}" data-price="${+i.costo||0}" data-stock="${+i.quantity||0}" ${it.item_id===i.id?'selected':''}>${esc(i.name||'')} (${+i.quantity||0} ${esc(i.unit||'')})</option>`).join('')}
+    </select></td>
+    <td style="padding:3px;width:65px"><input class="pvi-cant" type="number" min="0.01" step="0.01" value="${it.cant||''}" oninput="ppVentaRecalc()" style="width:100%;font-size:12px;text-align:right"></td>
+    <td style="padding:3px;width:50px"><span class="pvi-unit" style="font-size:11px;color:var(--c-muted)">${esc(it.unit||'')}</span></td>
+    <td style="padding:3px;width:80px"><input class="pvi-price" type="number" min="0" step="0.01" value="${it.price||''}" oninput="ppVentaRecalc()" style="width:100%;font-size:12px;text-align:right"></td>
+    <td style="padding:3px;width:80px;text-align:right;font-weight:700;font-size:12px" class="pvi-sub">${cajaMoney((+it.cant||0)*(+it.price||0))}</td>
+    <td style="padding:3px;width:30px"><button type="button" onclick="this.closest('tr').remove();ppVentaRecalc()" style="background:none;border:none;cursor:pointer;color:var(--c-err);font-size:14px">×</button></td>
+  </tr>`;
+}
+function ppVentaItemPick(sel){
+  const tr=sel.closest('tr');
+  const opt=sel.options[sel.selectedIndex];
+  if(!opt||!opt.value) return;
+  const u=tr.querySelector('.pvi-unit'); if(u) u.textContent=opt.dataset.unit||'';
+  const p=tr.querySelector('.pvi-price'); if(p&&!p.value) p.value=opt.dataset.price||'';
+  const c=tr.querySelector('.pvi-cant'); if(c&&!c.value) c.value='1';
+  ppVentaRecalc();
+}
+function ppVentaRecalc(){
+  let total=0;
+  document.querySelectorAll('#pvItemsBody tr.ppvi').forEach(tr=>{
+    const c=+(tr.querySelector('.pvi-cant')||{}).value||0;
+    const p=+(tr.querySelector('.pvi-price')||{}).value||0;
+    const sub=tr.querySelector('.pvi-sub'); if(sub) sub.textContent=cajaMoney(c*p);
+    total+=c*p;
+  });
+  const el=document.getElementById('pvTotal'); if(el) el.textContent=cajaMoney(total);
+}
+function addPpVentaItem(){
+  const body=document.getElementById('pvItemsBody'); if(!body) return;
+  const idx=body.querySelectorAll('tr.ppvi').length;
+  body.insertAdjacentHTML('beforeend', ppVentaItemRow({},idx));
+}
+function showPpVentaModal(id,cliId){
+  const v=id?(state._ppVen||[]).find(x=>x.id===id):null;
+  let items=[]; try{ items=JSON.parse(v?.items||'[]'); }catch(e){}
+  if(!items.length) items=[{},{},{}];
+  const selCli=v?.cliente_id||cliId||'';
+  const n=(state._ppVen||[]).filter(x=>x).length+1;
+  const numero=v?.numero||`VTA-${String(n).padStart(4,'0')}`;
+  openModal(`<div class="modal-head"><h2>${v?'Editar Venta':'Nueva Orden de Venta'}</h2><button class="overlay-close" onclick="closeModal()">×</button></div>
+  <div class="modal-body" style="max-height:72vh;overflow-y:auto">
+    <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:10px">
+      <div class="form-group"><label>N° Venta</label><input id="pvNum" value="${esc(numero)}"></div>
+      <div class="form-group"><label>Fecha</label><input id="pvFecha" type="date" value="${esc(v?.fecha||todayStr())}"></div>
+    </div>
+    <div class="form-group"><label>Cliente</label><select id="pvCliente">${ppCliOptions(selCli)}</select></div>
+    <h3 style="font-size:12px;color:var(--c-primary);margin:12px 0 4px">Productos (del inventario de pinturas)</h3>
+    <div style="font-size:10px;color:var(--c-muted);margin-bottom:6px">Selecciona las pinturas y la cantidad. Al guardar se descuenta del inventario.</div>
+    <table style="width:100%;border-collapse:collapse;font-size:11px">
+      <thead><tr style="color:var(--c-muted);text-align:left"><th style="padding:3px">Producto</th><th style="padding:3px">Cant.</th><th style="padding:3px">Unid.</th><th style="padding:3px">Precio</th><th style="padding:3px;text-align:right">Subtotal</th><th></th></tr></thead>
+      <tbody id="pvItemsBody">${items.map((it,i)=>ppVentaItemRow(it,i)).join('')}</tbody>
+      <tfoot><tr><td colspan="4" style="text-align:right;font-weight:700;padding:6px 3px">TOTAL:</td><td id="pvTotal" style="text-align:right;font-weight:700;font-size:13px;padding:6px 3px">${cajaMoney(items.reduce((s,i)=>s+(+i.cant||0)*(+i.price||0),0))}</td><td></td></tr></tfoot>
+    </table>
+    <button type="button" class="btn btn-sm btn-ghost" style="margin-top:4px" onclick="addPpVentaItem()">+ Agregar producto</button>
+    <div class="form-group" style="margin-top:10px"><label>Estado</label><select id="pvEstado">${PP_VENTA_EST.map(([k,l])=>`<option value="${k}" ${(v?.estado||'pendiente')===k?'selected':''}>${l}</option>`).join('')}</select></div>
+    <div class="form-group"><label>Notas</label><textarea id="pvNotas" rows="2">${esc(v?.notas||'')}</textarea></div>
+  </div>
+  <div class="modal-foot"><button class="btn btn-ghost" onclick="closeModal()">Cancelar</button><button class="btn btn-primary" onclick="savePpVenta(${id?`'${id}'`:'null'})">${v?'Guardar cambios':'Guardar y descontar stock'}</button></div>`);
+}
+async function savePpVenta(id){
+  const g=i=>{ const e=document.getElementById(i); return e?e.value:''; };
+  const cliId=g('pvCliente'); if(!cliId){ showToast('Elegi el cliente','err'); return; }
+  const cliNom=((state._ppCli||[]).find(c=>c.id===cliId)||{}).nombre||'';
+  const rows=document.querySelectorAll('#pvItemsBody tr.ppvi');
+  const items=[]; let total=0;
+  const inv=ppPaintItems();
+  for(const tr of rows){
+    const sel=tr.querySelector('.pvi-item'); const itemId=sel?sel.value:'';
+    if(!itemId) continue;
+    const opt=sel.options[sel.selectedIndex];
+    const cant=+(tr.querySelector('.pvi-cant')||{}).value||0;
+    const price=+(tr.querySelector('.pvi-price')||{}).value||0;
+    if(cant<=0) continue;
+    const name=opt?opt.dataset.name:'';
+    const unit=opt?opt.dataset.unit:'';
+    const stock=opt?+opt.dataset.stock:0;
+    if(!id && cant>stock){ showToast(`No hay suficiente stock de "${name}": tienes ${stock} ${unit}`,'err'); return; }
+    items.push({item_id:itemId,name,cant,unit,price,subtotal:cant*price});
+    total+=cant*price;
+  }
+  if(items.length===0){ showToast('Agrega al menos un producto','err'); return; }
+  const values={fecha:g('pvFecha')||todayStr(),numero:g('pvNum').trim(),cliente:cliNom,cliente_id:cliId,items:JSON.stringify(items),total,estado:g('pvEstado'),notas:g('pvNotas').trim()};
+  let d;
+  if(id){
+    d=await api('/api/update',{table:'pp_ventas',values,filters:[{col:'id',val:id}]});
+  } else {
+    d=await api('/api/insert',{table:'pp_ventas',values:{...values,created_at:new Date().toISOString()}});
+    if(!d.error){
+      const now=new Date().toISOString();
+      for(const it of items){
+        const item=inv.find(i=>i.id===it.item_id);
+        if(item){
+          const newQty=Math.max(0,(+item.quantity||0)-it.cant);
+          await api('/api/update',{table:'items',values:{quantity:newQty,updated_by:state.userId,updated_at:now},filters:[{col:'id',val:item.id}]});
+        }
+      }
+    }
+  }
+  if(d.error){ showToast('Error: '+d.error.message,'err'); return; }
+  closeModal(); showToast(id?'Venta actualizada':'Venta guardada y stock descontado','ok'); renderPaintPro();
 }
 
 // Estado en línea y borrado genéricos
